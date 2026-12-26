@@ -1,7 +1,7 @@
 # Source after configuring the interactive keymap.
 [[ -o interactive ]] || return 0
 autoload -Uz add-zsh-hook
-zmodload zsh/stat || return 1
+zmodload -F zsh/stat b:zstat || return 1
 zmodload zsh/system || return 1
 
 typeset -g _pulse_file="${XDG_DATA_HOME:-$HOME/.local/share}/pulse/history"
@@ -42,7 +42,7 @@ _pulse_record() {
 
 _pulse_search() {
   emulate -L zsh
-  local scope=$1 query=$BUFFER key seq data action
+  local scope=$1 query=$BUFFER key seq data action pasted
   setopt localtraps
   trap "return 0" INT
   local -a hits display
@@ -80,6 +80,15 @@ _pulse_search() {
           case $seq in
             A) (( index > 1 )) && (( index-- )) ;;
             B) (( index < $#hits )) && (( index++ )) ;;
+            2)
+              # Consume bracketed paste as query text, never as shell input.
+              read -rsk 3 -t 0.1 seq || return 0
+              [[ $seq == '00~' ]] || return 0
+              zle .bracketed-paste pasted || return 0
+              if [[ $pasted != *[[:cntrl:]]* ]]; then
+                query+=$pasted
+                dirty=1
+              fi ;;
             *) return 0 ;;
           esac ;;
         $'\x03') return 0 ;;
