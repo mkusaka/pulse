@@ -1,0 +1,80 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pulse-release
+  cancel-in-progress: false
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            host: macos-arm64
+          - os: ubuntu-24.04
+            host: linux-x86_64
+          - os: ubuntu-24.04-arm
+            host: linux-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh clang lld
+      - name: Build and test native executable
+        run: |
+          sh scripts/setup.sh
+          BLOOD_CPU=generic sh scripts/test.sh
+          test "$(./pulse --version)" = "pulse $(cat VERSION)"
+          tar -czf "pulse-${{ matrix.host }}.tar.gz" pulse LICENSE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pulse-${{ matrix.host }}
+          path: pulse-*.tar.gz
+          if-no-files-found: error
+  publish:
+    needs: package
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pulse-*
+          merge-multiple: true
+          path: dist
+      - name: Publish tested archives, checksums and formula
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/formula.py > dist/pulse.rb
+          tag="v$(cat VERSION)"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "$tag"; fi
+          (cd dist && sha256sum *.tar.gz pulse.rb | tee SHA256SUMS)
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Pulse $tag" \
+            --notes 'Install with `brew install mkusaka/tap/pulse`, then run `pulse setup` and restart zsh. History is stored locally in plaintext.'
+      - name: Notify the Homebrew tap when a scoped token is configured
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "Copy pulse.rb from this release into mkusaka/homebrew-tap/Formula."
+            exit 0
+          fi
+          jq -n --arg version "$(cat VERSION)" --arg contents "$(base64 -w0 dist/pulse.rb)" \
+            '{event_type:"update-formula",client_payload:{formula:"pulse",repository:"mkusaka/pulse",version:$version,formula_contents_b64:$contents}}' |
+            gh api repos/mkusaka/homebrew-tap/dispatches --input -
