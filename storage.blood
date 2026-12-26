@@ -1,0 +1,76 @@
+namespace pulse
+
+priv fn data_root() -> str needs { std.sys.Env } {
+    let base = std.sys.Env.var("XDG_DATA_HOME") ?? ""
+    if base != "" { return base }
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home == "" { return "" }
+    "${home}/.local/share"
+}
+
+priv fn owned(st: std.sys.CStat) -> bool {
+    std.sys.stat_uid(st) == (std.os.current_euid() ?? std.u32.MAX)
+}
+
+priv fn read_text(fd: std.os.Fd) -> str needs { std.os.Libc } fails { std.os.Errno, std.Malformed } {
+    let bytes = std.bytes.Bytes.new()
+    let buf: [u8; 8192] = [0u8; 8192]
+    loop {
+        let n = std.os.read(fd, mut buf)?
+        if n == 0 { break }
+        bytes.push_bytes(buf[0..n])
+    }
+    std.text.from_utf8_slice(bytes.view_of())?
+}
+
+// Lock only during a read or append. Never hold a lock while awaiting input.
+priv fn history_io(record: str) -> str needs { std.sys.Env, std.os.Libc } fails { std.os.Errno, std.Malformed } {
+    let root = data_root()
+    if !std.text.starts_with(root, "/") { fail std.os.Errno { code: 13 } }
+    std.os.mkdir_all(root)?
+    let dir = "${root}/pulse"
+    try { std.os.mkdir(dir, 448)? } catch {
+        std.os.Errno { code } => if code != std.os.EEXIST { fail std.os.Errno { code } }
+    }
+    let ds = std.os.lstat(dir)?
+    if !owned(ds) || (std.sys.stat_mode(ds) & 0xf03f) != 0x4000 { fail std.os.Errno { code: 13 } }
+    let file = std.os.open("${dir}/history", std.os.O_RDWR | std.os.O_CREAT | std.os.O_APPEND | std.os.o_nofollow() | std.os.O_NONBLOCK, 384)?
+    defer std.os.close_quiet(move file)
+    let st = file.fstat()?
+    if !owned(st) || (std.sys.stat_mode(st) & 0xf03f) != 0x8000 || std.sys.stat_nlink(st) != 1 {
+        fail std.os.Errno { code: 13 }
+    }
+    if record != "" {
+        std.os.flock(file, .Exclusive)?
+        std.os.write_all(file, record)?
+        return ""
+    }
+    std.os.flock(file, .Shared)?
+    read_text(file)?
+}
+
+priv const INIT: str = "eval \"$(pulse init zsh)\""
+
+priv fn setup() needs { std.sys.Env, std.os.Libc, std.sys.Stdio } fails { std.os.Errno, std.Malformed, std.sys.IoError } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let dir = std.sys.Env.var("ZDOTDIR") ?? home
+    if !std.text.starts_with(dir, "/") { fail std.os.Errno { code: 13 } }
+    let path = "${dir}/.zshrc"
+    let fd = std.os.open(path, std.os.O_RDWR | std.os.O_CREAT | std.os.O_APPEND | std.os.o_nofollow() | std.os.O_NONBLOCK, 384)?
+    defer std.os.close_quiet(move fd)
+    let st = fd.fstat()?
+    if !owned(st) || (std.sys.stat_mode(st) & 0xf012) != 0x8000 || std.sys.stat_nlink(st) != 1 {
+        fail std.os.Errno { code: 13 }
+    }
+    std.os.flock(fd, .Exclusive)?
+    let prior = read_text(fd)?
+    for line in std.text.split(prior, "\n") {
+        if std.text.trim(line) == INIT {
+            std.sys.Stdio.write_out("Pulse is already configured.\n")?
+            return
+        }
+    }
+    let prefix = if prior == "" || std.text.ends_with(prior, "\n") { "" } else { "\n" }
+    std.os.write_all(fd, "${prefix}${INIT}\n")?
+    std.sys.Stdio.write_out("Added Pulse to ${path}. Restart zsh to activate it.\n")?
+}

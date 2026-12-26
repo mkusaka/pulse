@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BIN = ROOT / "pulse"
+BIN = Path(os.environ.get("PULSE_TEST_BIN", ROOT / "pulse")).absolute()
 
 
 class Pulse(unittest.TestCase):
@@ -21,10 +21,10 @@ class Pulse(unittest.TestCase):
         self.base = Path(tmp.name)
         self.history = self.base / "pulse/history"
         self.env = dict(os.environ, XDG_DATA_HOME=tmp.name, HOME=tmp.name,
-                        TERM="xterm", PS1="READY> ", ZDOTDIR=tmp.name)
+                        PATH=f"{BIN.parent}:{os.environ['PATH']}", TERM="xterm", PS1="READY> ", ZDOTDIR=tmp.name)
 
     def shell(self, code):
-        return subprocess.run(["zsh", "-fic", "source shell/pulse.zsh || exit 1; " + code],
+        return subprocess.run(["zsh", "-fic", 'eval "$(pulse init zsh)" || exit 1; ' + code],
                               env=self.env, cwd=ROOT, capture_output=True)
 
     def test_private_and_literal(self):
@@ -37,40 +37,57 @@ class Pulse(unittest.TestCase):
         self.assertEqual(self.history.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.history.parent.stat().st_mode & 0o777, 0o700)
         self.history.chmod(0o644)
-        self.assertNotEqual(self.shell("true").returncode, 0)
+        self.assertNotEqual(self.record("blocked").returncode, 0)
+        self.assertNotIn("blocked", self.history.read_text())
 
     def test_symlink_refused(self):
         self.history.parent.mkdir(mode=0o700)
         target = self.base / "other"
         target.touch(mode=0o600)
         self.history.symlink_to(target)
-        self.assertNotEqual(self.shell("_pulse_record bad").returncode, 0)
+        self.assertNotEqual(self.record("bad").returncode, 0)
         self.assertEqual(target.read_bytes(), b"")
 
     def test_concurrent_writers(self):
         self.assertEqual(self.shell("true").returncode, 0)
-        writers = [subprocess.Popen(["zsh", "-fic", f"source shell/pulse.zsh && _pulse_record item{i}"],
+        writers = [subprocess.Popen(["zsh", "-fic", f'eval "$(pulse init zsh)" && _pulse_record item{i}'],
                                     env=self.env, cwd=ROOT) for i in range(12)]
         for writer in writers:
             self.assertEqual(writer.wait(timeout=10), 0)
         self.assertCountEqual(self.history.read_text().splitlines(),
                               [f"{ROOT}\titem{i}" for i in range(12)])
 
-    def test_native_search(self):
-        self.history.parent.mkdir()
-        self.history.write_text("/a\tgit status\n/b\tgit show\n/a\tgit status\n")
-        for scope, expected in [("directory", b"git status\n"), ("global", b"git status\ngit show\n")]:
-            self.assertEqual(subprocess.check_output(
-                [BIN, "search", scope, self.history], input=b"/a\tgs"), expected)
+    def record(self, command):
+        return subprocess.run([BIN, "record"], env=self.env, capture_output=True,
+                              input=f"/a\t{command}".encode())
+
+    def test_setup(self):
+        rc = self.base / ".zshrc"
+        rc.write_text("export PRESERVE=yes")
+        for _ in range(2):
+            subprocess.run([BIN, "setup"], env=self.env, check=True, capture_output=True)
+        self.assertEqual(rc.read_text(), 'export PRESERVE=yes\neval "$(pulse init zsh)"\n')
+        self.assertEqual(subprocess.check_output([BIN, "--version"]), b"pulse 0.1.0\n")
+        self.assertEqual(self.history.read_bytes(), b"")
+
+    def test_setup_rejects_symlink(self):
+        target = self.base / "other"
+        target.write_text("unchanged")
+        (self.base / ".zshrc").symlink_to(target)
+        result = subprocess.run([BIN, "setup"], env=self.env, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(target.read_text(), "unchanged")
 
     def test_large_history(self):
-        self.history.parent.mkdir()
+        self.history.parent.mkdir(mode=0o700)
+        self.history.touch(mode=0o600)
         self.history.write_text("".join(f"/a\tshow {i}\n" for i in range(100000)))
-        out = subprocess.check_output([BIN, "search", "global", self.history], input=b"/a\tshow ")
-        self.assertEqual(len(out.splitlines()), 100000)
-        self.assertTrue(out.startswith(b"show 99999\n"))
+        self.assertEqual(self.record("last").returncode, 0)
+        self.assertEqual(len(self.history.read_text().splitlines()), 100001)
 
     def test_widget(self):
+        subprocess.run([BIN, "setup"], env=self.env, check=True, capture_output=True)
+        self.history.write_text("".join(f"/a\tshow {i}\n" for i in range(100000)))
         pid, fd = pty.fork()
         if not pid:
             os.chdir(ROOT)
@@ -96,8 +113,10 @@ class Pulse(unittest.TestCase):
             self.assertIn(marker, data[-8192:])
 
         step(b"", b"READY>")
-        step(b"source shell/pulse.zsh\r", b"READY>")
-        step(b"print LOCAL_ONE\r", b"READY>")
+        step(b"source ~/.zshrc\r", b"READY>")
+        step(b"show\x12", b"> show 99999")
+        step(b"\x1b", b"READY> show")
+        step(b"\x15print LOCAL_ONE\r", b"READY>")
         step(b"print LOCAL_TWO\r", b"READY>")
         step(b"cd /\r", b"READY>")
         step(b"print REMOTE\r", b"READY>")

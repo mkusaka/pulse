@@ -19,3 +19,8 @@ test "ignore malformed, unsafe and incomplete records" {
     assert !allowed("/a", "one\ntwo")
     assert !allowed("/a\tb", "test")
 }
+
+test "editing deletes a full UTF-8 scalar" {
+    assert (try { backspace("café")? } catch { _ => "failed" }) == "caf"
+    assert (try { backspace("")? } catch { _ => "failed" }) == ""
+}

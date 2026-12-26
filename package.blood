@@ -1,5 +1,6 @@
 Package {
     name: "pulse"
     version: "0.1.0"
+    ffi: Ffi { symbols: [] }
     entry: "pulse.main"
 }

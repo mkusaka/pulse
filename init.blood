@@ -1,0 +1,33 @@
+namespace pulse
+
+priv fn shell_init() -> str {
+    let script = ""
+    script.push("[[ -o interactive ]] || return 0\n")
+    script.push("autoload -Uz add-zsh-hook\n")
+    script.push("_pulse_record() {\n")
+    script.push("  emulate -L zsh\n")
+    script.push("  [[ -n \x241 && \x241 != [[:space:]]* ]] || return 0\n")
+    script.push("  builtin printf '%s\\t%s' \"\x24PWD\" \"\x241\" | command pulse record\n")
+    script.push("  return 0\n")
+    script.push("}\n")
+    script.push("_pulse_search() {\n")
+    script.push("  emulate -L zsh\n")
+    script.push("  local result\n")
+    script.push("  result=\x24(builtin printf '%s\\t%s' \"\x24PWD\" \"\x24BUFFER\" | command pulse search \"\x241\") || return 0\n")
+    script.push("  zle reset-prompt\n")
+    script.push("  [[ \x24result == (edit|run)\x24'\\t'* ]] || return 0\n")
+    script.push("  BUFFER=\x24{result#*\x24'\\t'}\n")
+    script.push("  CURSOR=\x24#BUFFER\n")
+    script.push("  [[ \x24result == run* ]] && zle accept-line\n")
+    script.push("  return 0\n")
+    script.push("}\n")
+    script.push("_pulse_global() { _pulse_search global }\n")
+    script.push("_pulse_directory() { _pulse_search directory }\n")
+    script.push("add-zsh-hook preexec _pulse_record\n")
+    script.push("zle -N _pulse_global\n")
+    script.push("zle -N _pulse_directory\n")
+    script.push("bindkey '^R' _pulse_global\n")
+    script.push("bindkey '^[[A' _pulse_directory\n")
+    script.push("bindkey '^[OA' _pulse_directory\n")
+    script
+}
