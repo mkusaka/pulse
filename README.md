@@ -1,10 +1,69 @@
 # Pulse
 
-Local fuzzy history search for interactive zsh on Linux (x86-64 and arm64)
-and macOS (Apple Silicon, macOS 15+). Inspired by Atuin. Blood filters
-records and searches history. Zsh handles key bindings and display via ZLE.
+Local fuzzy history search for zsh, written in Blood. Pulse runs on macOS
+15+ (Apple Silicon) and Linux (x86-64 and ARM64, glibc).
 
-## Build
+## Install
+
+Disable other history hooks, including Atuin, before enabling Pulse.
+
+```sh
+brew tap mkusaka/pulse https://github.com/mkusaka/pulse.git
+brew install mkusaka/pulse/pulse
+pulse setup
+```
+
+Restart zsh. The Homebrew formula installs a prebuilt executable. You do
+not need a compiler or a checkout. Upgrade with `brew upgrade pulse`.
+
+Setup creates a private history file and appends the following line once
+to `$ZDOTDIR/.zshrc` (default `~/.zshrc`). If you manage dotfiles yourself,
+add it manually after configuring your key bindings instead of running setup.
+
+```zsh
+eval "$(pulse init zsh)"
+```
+
+Setup refuses symlinks, hard links, files owned by other users, and
+group- or world-writable startup files. For a symlinked .zshrc, use the
+manual option in the file you manage.
+
+## Keys
+
+| Key | Action |
+| --- | --- |
+| Ctrl+R | Start with all directories |
+| Up | Start with the exact current directory |
+| Ctrl+R while searching | Switch scope and keep the query |
+| Up / Down | Select a result |
+| Enter | Run the selection |
+| Tab | Insert for editing |
+| Esc / Ctrl+C | Restore the original buffer |
+
+Both entry points start with your current input. Type to filter or use
+Backspace to shorten the query. Matching uses Unicode lowercasing and
+ordered subsequences. Results show the newest occurrence of each matching
+command in scope. Directory matching uses the shell's logical PWD.
+
+## Privacy and storage
+
+**History is plaintext.** Pulse does not recognize secrets. Prefix a
+command with a space to omit it from Pulse. Zsh's own history, terminal
+and backups may still retain it. Only run commands you trust.
+
+Pulse starts empty. It records the directory and unexpanded command
+before execution in `${XDG_DATA_HOME:-$HOME/.local/share}/pulse/history`.
+Each UTF-8 record is a tab-separated pair ending with a newline. Leading
+whitespace, multiline commands and control characters are excluded.
+The history directory and file are created with modes 0700 and 0600.
+Commands and queries travel through pipes. There is no network client,
+background service, synchronization or automatic import.
+
+To uninstall, remove the initialization line, restart zsh and run
+`brew uninstall pulse`. Uninstalling leaves the history file intact.
+To clear it, close active sessions and remove the file separately.
+
+## Development
 
 Install Git, curl, shasum, zsh, Python 3 and Clang 16 or newer. On Linux
 install LLD too. On macOS use Xcode Command Line Tools.
@@ -16,59 +75,27 @@ sh scripts/setup.sh
 sh scripts/test.sh
 ```
 
-Setup downloads Blood 0.0.24, verifies the host archive against the committed
-SHA-256 digest, then extracts it under `.tools/`. The test script builds
-`./pulse` and runs unit tests and isolated integration tests, including
-an interactive zsh session. Tests use synthetic history only.
+The development setup verifies the Blood archive against a pinned
+SHA-256 digest and installs the compiler in `.tools/`. The test script
+builds `./pulse` and runs native and interactive tests with synthetic history.
+To try a checkout, run `zsh -f` and then `source ./shell/pulse.zsh`.
 
-To try Pulse in a clean interactive shell from this directory, run
-`zsh -f` and then `source ./shell/pulse.zsh`. To keep it, source the
-script by absolute path at the end of your `.zshrc` after setting up
-your keymap. Disable other history hooks such as Atuin first. Keep the
-checkout in a trusted location. Restart the shell after removing the
-source line to disable Pulse.
+Blood owns persistence, terminal state, key handling, filtering and
+rendering. A single search process reads a snapshot of the history and
+uses the controlling terminal for the UI. The embedded zsh bridge installs
+hooks and applies the selection to ZLE.
 
-## Keys
+For Codex Cloud, run `sh scripts/cloud-setup.sh` in the network-enabled
+setup phase on a Debian-based image. Installing missing build tools
+requires root. Atuin is cloned into a sibling directory for reference.
 
-| Key | Action |
-| --- | --- |
-| Ctrl+R | Search all directories |
-| Up | Search the exact current directory |
-| Ctrl+R in search | Switch scope without losing the query |
-| Up / Down | Move selection |
-| Enter | Execute the selection |
-| Tab | Insert for editing |
-| Esc / Ctrl+C | Restore the original buffer |
+## Release
 
-Both entry points use the current buffer as the initial query. Type to
-filter or use Backspace to shorten the query. Matching uses Unicode
-lowercasing and ordered subsequences. Results show the newest occurrence
-of each matching command in the selected scope. Directory matching uses
-the shell's logical PWD.
-
-## Data boundaries
-
-Pulse starts empty. It appends the directory and unexpanded command line
-to `${XDG_DATA_HOME:-$HOME/.local/share}/pulse/history` before execution.
-Each UTF-8 record is a tab-separated pair ending in a newline. Pulse
-skips leading whitespace, multiline commands, and control characters.
-The hook creates a private directory (0700) and file (0600) and refuses
-symlinks or group/other access on either. Commands and queries travel
-through pipes. Pulse has no network client or background service.
-
-**History is plaintext.** Pulse does not detect secrets. Use a leading
-space to skip recording in Pulse. Your shell, terminal and backups may
-still retain the command. Review zsh's own history settings separately.
-Only press Enter on trusted commands. Use Tab to inspect before running.
-To clear Pulse history, close active sessions and remove the file above.
-
-Search scans the whole file on query changes. The format deliberately
-omits execution metadata, synchronization and automatic imports.
-
-## Codex Cloud
-
-Use `sh scripts/cloud-setup.sh` from the repository root during the
-network-enabled setup phase on a Debian-based image with Git, curl,
-shasum and Python 3. Package installation needs root if the build tools
-are missing. This installs Blood and clones Atuin into a sibling
-directory for reference only. Run `sh scripts/test.sh` in the task.
+Keep VERSION, the package version, CLI version and version test in sync.
+A change to VERSION on main, a matching vX.Y.Z tag or a manual dispatch
+starts the release workflow. All three native builds must pass before
+publication. The release includes tarballs, SHA256SUMS and pulse.rb.
+Copy the verified release formula to Formula/pulse.rb in this repository.
+If a scoped HOMEBREW_TAP_TOKEN is available, the workflow dispatches the
+tap update. Otherwise copy the verified pulse.rb to Formula/pulse.rb in
+mkusaka/homebrew-tap. Run the Homebrew workflow after updating the tap.

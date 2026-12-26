@@ -1,0 +1,30 @@
+name: Homebrew
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/homebrew.yml, Formula/pulse.rb]
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y zsh
+      - name: Install from the public tap and exercise the installed binary
+        run: |
+          brew tap mkusaka/pulse https://github.com/mkusaka/pulse.git
+          brew install mkusaka/pulse/pulse
+          brew test mkusaka/pulse/pulse
+          test "$(pulse --version)" = "pulse $(cat VERSION)"
+          PULSE_TEST_BIN="$(command -v pulse)" python3 tests/test_pulse.py -v
