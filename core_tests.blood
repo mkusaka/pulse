@@ -24,3 +24,71 @@ test "editing deletes a full UTF-8 scalar" {
     assert (try { backspace("café")? } catch { _ => "failed" }) == "caf"
     assert (try { backspace("")? } catch { _ => "failed" }) == ""
 }
+
+priv fn search(history: str, dir: str, query: str, global_scope: bool) -> str {
+    let results = begin_search(history.len(), query)
+    scan(mut results, history, 0, dir, global_scope, 100)
+    let output: str = ""
+    for hit in results.hits {
+        output.push(hit)
+        output.push("\n")
+    }
+    output
+}
+
+test "split windows preserve the leading fragment and exclude unfinished writes" {
+    let rows = "/d\tfirst\n/d\tsecond\n/d\tlast\n/d\tpartial"
+    let data: [u8] = rows
+    for split in 1u64..data.len {
+        let results = begin_search(data.len, "")
+        scan(mut results, data[split..data.len], split, "/d", true, 10)
+        let end = results.offset
+        scan(mut results, data[0..end], 0, "/d", true, 10)
+        assert results.offset == 0
+        assert results.hits.len() == 3
+        assert results.hits[0] == "last"
+        assert results.hits[1] == "second"
+        assert results.hits[2] == "first"
+    }
+}
+
+test "pages resume at a row boundary with scope and deduplication intact" {
+    let data: [u8] = b"/a\tx\n/a\ty\n/b\tx\n/a\ty\n/a\tz\n"
+    let results = begin_search(data.len, "")
+    scan(mut results, data, 0, "/a", false, 2)
+    assert results.hits.len() == 2
+    assert results.offset > 0
+    let end = results.offset
+    scan(mut results, data[0..end], 0, "/a", false, 3)
+    assert results.hits[0] == "z"
+    assert results.hits[1] == "y"
+    assert results.hits[2] == "x"
+}
+
+test "a skipped window cannot discard part of a match" {
+    let data: [u8] = b"/a\tZip\n/a\ty\n/b\tx\n"
+    let results = begin_search(data.len, "z")
+    scan(mut results, data[4..data.len], 4, "/a", false, 7)
+    let end = results.offset
+    scan(mut results, data[0..end], 0, "/a", false, 7)
+    assert results.hits.len() == 1
+    assert results.hits[0] == "Zip"
+    assert search("/a\tÄpfel\n", "/a", "ä", true) == "Äpfel\n"
+    assert search("/a\tbad\ttab\n", "/a", "", true) == ""
+}
+
+test "refine keeps older matches reachable and backspace resets the scan" {
+    let rows: [u8] = b"/d\tget\n/d\tgit\n/d\tgit\n/d\tgo\n"
+    let first = begin_search(rows.len, "g")
+    scan(mut first, rows, 0, "/d", true, 2)
+    let second = refine(first, rows.len, "gt")
+    assert second.hits.len() == 1
+    let end = second.offset
+    scan(mut second, rows[0..end], 0, "/d", true, 7)
+    assert second.hits.len() == 2
+    assert second.hits[0] == "git"
+    assert second.hits[1] == "get"
+    let third = refine(second, rows.len, "g")
+    assert third.offset == rows.len
+    assert third.hits.len() == 0
+}

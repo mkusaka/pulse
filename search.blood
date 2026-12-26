@@ -1,0 +1,127 @@
+namespace pulse
+
+// Offset is an exclusive byte boundary in the snapshot, not a row number.
+priv struct Results {
+    offset: u64,
+    needle: Vec<u32>,
+    seen: Set<str>,
+    hits: Vec<str>,
+}
+
+priv fn begin_search(size: u64, query: str) -> Results {
+    let needle: Vec<u32> = []
+    for c: u32 in std.text.lower(query).chars() { needle.push(c) }
+    Results { offset: size, needle: move needle, seen: Set.new<str>(), hits: [] }
+}
+
+// Reject ASCII misses without allocating a string or folding the entire row.
+// A non-ASCII scalar can fold to ASCII, so fall back to the Unicode matcher.
+priv fn possible(bytes: [u8], needle: [u32]) -> bool {
+    if needle.len == 0 { return true }
+    let i: u64 = 0
+    for b in bytes {
+        if b >= 128 { return true }
+        if std.text.ascii_lower(b).to_u32() == needle[i] {
+            i += 1
+            if i == needle.len { return true }
+        }
+    }
+    false
+}
+
+priv fn consider(mut results: Results, row: [u8], dir: str, global_scope: bool) {
+    let tab: u64 = 0
+    while tab < row.len && row[tab] != 9 { tab += 1 }
+    if tab == 0 || tab == row.len { return }
+    let path = row[0..tab]
+    if !global_scope && !std.bytes.eq(path, dir) { return }
+    let cmd = row[tab + 1..row.len]
+    if cmd.len == 0 || cmd[0] == 32 || !possible(cmd, results.needle.view_of()) { return }
+    let text = try { std.text.from_utf8_slice(cmd)? } catch { _ => return }
+    if !safe_field(text) { return }
+    if global_scope {
+        let cwd = try { std.text.from_utf8_slice(path)? } catch { _ => return }
+        if !safe_field(cwd) { return }
+    }
+    if !std.bytes.is_ascii(cmd) && !matches(text, results.needle.view_of()) { return }
+    if results.seen.insert_str_view(text) { results.hits.push(move text) }
+}
+
+// Use the standard library's vectorized byte search to rule out whole
+// windows. Never skip a window containing possible Unicode case folds.
+priv fn can_skip(block: [u8], needle: [u32]) -> bool {
+    if needle.len == 0 { return false }
+    let last = needle[needle.len - 1]
+    if last > 127 { return std.bytes.is_ascii(block) }
+    let b = last.to_u8()
+    if std.bytes.rfind_byte(block, b) is .Some(_) { return false }
+    if b >= 97 && b <= 122 && std.bytes.rfind_byte(block, b - 32) is .Some(_) { return false }
+    std.bytes.is_ascii(block)
+}
+
+// Only consume complete rows. Re-read a partial leading row in the next
+// window. A non-terminated final append is invisible for this snapshot.
+priv fn scan(mut results: Results, block: [u8], base: u64, dir: str, global_scope: bool, target: u64) {
+    let end = block.len
+    while end > 0 && block[end - 1] != 10 { end -= 1 }
+    if end == 0 && base > 0 { return }
+    if can_skip(block, results.needle.view_of()) ||
+        (!global_scope && std.bytes.rfind(block, dir) is .None) {
+        if base == 0 { results.offset = 0; return }
+        // Preserve the row that straddles the lower edge of the window.
+        let first: u64 = 0
+        while first < end && block[first] != 10 { first += 1 }
+        results.offset = base + first + 1
+        return
+    }
+    while end > 0 && results.hits.len() < target {
+        let start = end - 1
+        while start > 0 && block[start - 1] != 10 { start -= 1 }
+        if start == 0 && base != 0 { break }
+        consider(mut results, block[start..end - 1], dir, global_scope)
+        end = start
+    }
+    results.offset = base + end
+}
+
+priv fn fill(mut results: Results, fd: std.os.Fd, dir: str, global_scope: bool, target: u64)
+    needs { std.os.Libc } fails { std.os.Errno } {
+    let buf = std.bytes.Bytes.new()
+    let window: u64 = 32768
+    while results.offset > 0 && results.hits.len() < target {
+        let end = results.offset
+        let size = if end < window { end } else { window }
+        let base = end - size
+        buf.resize(size, 0)
+        let got: u64 = 0
+        while got < size {
+            let slice = buf.slice_mut(got, size)
+            let n = fd.pread(mut slice, base + got)?
+            if n == 0 { fail std.os.Errno { code: 5 } }
+            got += n
+        }
+        scan(mut results, buf.view_of(), base, dir, global_scope, target)
+        if results.offset == end {
+            // Record input is capped at 1 MiB. Bound memory on damaged files.
+            if window >= 4194304 { fail std.os.Errno { code: 22 } }
+            window *= 2
+        }
+    }
+}
+
+// Extending a folded subsequence can only remove hits. Reuse the scanned
+// prefix and resume at its boundary if we need more candidates.
+priv fn refine(prior: Results, size: u64, query: str) -> Results {
+    let next = begin_search(size, query)
+    if prior.needle.len() >= next.needle.len() { return next }
+    for i in 0u64..prior.needle.len() {
+        if prior.needle[i] != next.needle[i] { return next }
+    }
+    next.offset = prior.offset
+    for text in prior.hits {
+        if matches(text, next.needle.view_of()) && next.seen.insert_str_view(text) {
+            next.hits.push(text.clone())
+        }
+    }
+    next
+}

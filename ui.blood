@@ -63,28 +63,33 @@ priv fn key_text(tty: std.os.Fd, lead: u8) -> str needs { std.os.Libc } fails { 
     std.text.from_utf8_slice(buf[0..n])?
 }
 
-priv fn interactive(tty: std.os.Fd, history: str, dir: str, initial: str, all_dirs: bool) -> str
+priv fn interactive(tty: std.os.Fd, file: std.os.Fd, size: u64, dir: str, initial: str, all_dirs: bool) -> str
     needs { std.os.Libc } fails { std.os.Errno, std.Malformed } {
     let query = initial.clone()
     let global_scope = all_dirs
     let selected: u64 = 0
-    let dirty = true
-    let hits: Vec<str> = []
+    let dirty = false
+    let results = begin_search(size, query)
     loop {
         if dirty {
-            let result = search(history, dir, query, global_scope)
-            hits = std.text.split(result, "\n")
+            results = refine(results, size, query)
             selected = 0
             dirty = false
         }
-        let count = if hits.len() == 0 { 0 } else { hits.len() - 1 }
+        // One extra candidate tells us whether Down can advance.
+        if results.offset > 0 && (results.hits.len() < 7 || results.hits.len() < selected + 2) {
+            let target = if selected < 6 { 7 } else { selected + 32 }
+            fill(mut results, file, dir, global_scope, target)?
+        }
+        let count = results.hits.len()
+        let more = if results.offset > 0 { "+" } else { "" }
         let scope = if global_scope { "global" } else { "directory" }
-        let screen = "\x1b[H\x1b[2Jpulse [${scope}] ${query}  (${count})\r\n"
+        let screen = "\x1b[H\x1b[2Jpulse [${scope}] ${query}  (${count}${more})\r\n"
         let i = if selected > 5 { selected - 5 } else { 0 }
         let limit = i + 6
         while i < count && i < limit {
             screen.push(if i == selected { "> " } else { "  " })
-            screen.push(hits[i])
+            screen.push(results.hits[i])
             screen.push("\r\n")
             i += 1
         }
@@ -94,10 +99,15 @@ priv fn interactive(tty: std.os.Fd, history: str, dir: str, initial: str, all_di
         if key == 13 || key == 10 || key == 9 {
             if count == 0 { return "" }
             let action = if key == 9 { "edit" } else { "run" }
-            let command = hits[selected]
+            let command = results.hits[selected]
             return "${action}\t${command}"
         }
-        if key == 18 { global_scope = !global_scope; dirty = true; continue }
+        if key == 18 {
+            global_scope = !global_scope
+            results = begin_search(size, query)
+            selected = 0
+            continue
+        }
         if key == 8 || key == 127 { query = backspace(query)?; dirty = true; continue }
         if key == 27 {
             let prefix = continuation(tty)?
@@ -118,7 +128,7 @@ priv fn interactive(tty: std.os.Fd, history: str, dir: str, initial: str, all_di
     }
 }
 
-priv fn pick(history: str, dir: str, query: str, global_scope: bool) -> str
+priv fn pick(file: std.os.Fd, size: u64, dir: str, query: str, global_scope: bool) -> str
     needs { std.os.Libc, std.sys.Tty } fails { std.os.Errno, std.sys.IoError, std.Malformed } {
     let tty = std.os.open("/dev/tty", std.os.O_RDWR, 0)?
     defer std.os.close_quiet(move tty)
@@ -128,5 +138,5 @@ priv fn pick(history: str, dir: str, query: str, global_scope: bool) -> str
         let _ = try std.sys.Tty.restore(tty, saved)
     }
     std.os.write_all(tty, "\x1b[?1049h\x1b[?25l\x1b[?2004h")?
-    interactive(tty, history, dir, query, global_scope)?
+    interactive(tty, file, size, dir, query, global_scope)?
 }

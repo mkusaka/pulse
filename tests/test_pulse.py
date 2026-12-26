@@ -87,7 +87,9 @@ class Pulse(unittest.TestCase):
 
     def test_widget(self):
         subprocess.run([BIN, "setup"], env=self.env, check=True, capture_output=True)
-        self.history.write_text("".join(f"/a\tshow {i}\n" for i in range(100000)))
+        # The oldest hit is beyond a large UTF-8 row and several read windows.
+        self.history.write_text("/a\toldest_hit\n/a\t" + "é" * 40000 + "\n" +
+                                "".join(f"/a\tshow {i}\n" for i in range(100000)))
         pid, fd = pty.fork()
         if not pid:
             os.chdir(ROOT)
@@ -114,7 +116,14 @@ class Pulse(unittest.TestCase):
 
         step(b"", b"READY>")
         step(b"source ~/.zshrc\r", b"READY>")
-        step(b"show\x12", b"> show 99999")
+        step(b"oldest\x12", b"> oldest_hit")
+        step(b"\x03", b"READY> oldest")
+        step(b"\x15show\x12", b"> show 99999")
+        # Cross two page boundaries, then narrow and widen the query.
+        for i in range(1, 41):
+            step(b"\x1b[B", f"> show {99999 - i}\r\n".encode())
+        step(b"0", b"> show 99990\r\n")
+        step(b"\x7f", b"> show 99999\r\n")
         step(b"\x1b", b"READY> show")
         step(b"\x15print LOCAL_ONE\r", b"READY>")
         step(b"print LOCAL_TWO\r", b"READY>")

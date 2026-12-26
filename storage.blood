@@ -23,8 +23,15 @@ priv fn read_text(fd: std.os.Fd) -> str needs { std.os.Libc } fails { std.os.Err
     std.text.from_utf8_slice(bytes.view_of())?
 }
 
-// Lock only during a read or append. Never hold a lock while awaiting input.
-priv fn history_io(record: str) -> str needs { std.sys.Env, std.os.Libc } fails { std.os.Errno, std.Malformed } {
+priv enum HistoryAction {
+    Prepare,
+    Append { record: str },
+    Search { cwd: str, query: str, global_scope: bool },
+}
+
+priv fn history_io(action: HistoryAction) -> str
+    needs { std.sys.Env, std.os.Libc, std.sys.Tty }
+    fails { std.os.Errno, std.Malformed, std.sys.IoError } {
     let root = data_root()
     if !std.text.starts_with(root, "/") { fail std.os.Errno { code: 13 } }
     std.os.mkdir_all(root)?
@@ -40,13 +47,22 @@ priv fn history_io(record: str) -> str needs { std.sys.Env, std.os.Libc } fails 
     if !owned(st) || (std.sys.stat_mode(st) & 0xf03f) != 0x8000 || std.sys.stat_nlink(st) != 1 {
         fail std.os.Errno { code: 13 }
     }
-    if record != "" {
-        std.os.flock(file, .Exclusive)?
-        std.os.write_all(file, record)?
-        return ""
+    match action {
+        .Prepare => "",
+        .Append { record } => {
+            std.os.flock(file, .Exclusive)?
+            std.os.write_all(file, record)?
+            ""
+        },
+        .Search { cwd, query, global_scope } => {
+            // Release the lock before waiting on the user. Appending cannot
+            // change the prefix below this snapshot's high-water mark.
+            std.os.flock(file, .Shared)?
+            let size = std.sys.stat_size(file.fstat()?).to_u64()
+            std.os.flock(file, .Unlock)?
+            pick(file, size, cwd, query, global_scope)?
+        },
     }
-    std.os.flock(file, .Shared)?
-    read_text(file)?
 }
 
 priv const INIT: str = "eval \"$(pulse init zsh)\""

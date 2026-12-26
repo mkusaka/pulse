@@ -25,29 +25,6 @@ priv fn allowed(dir: str, command: str) -> bool {
         && safe_field(dir) && safe_field(command)
 }
 
-priv fn search(history: str, dir: str, query: str, global_scope: bool) -> str {
-    let needle: Vec<u32> = []
-    for c: u32 in std.text.lower(query).chars() { needle.push(c) }
-    let seen: Set<str> = Set.new<str>()
-    let rows = std.text.split(history, "\n")
-    let output: str = ""
-    // A final unterminated record may still be in flight.
-    let i = rows.len()
-    if i > 0 { i -= 1 }
-    while i > 0 {
-        i -= 1
-        let fields = std.text.split(rows[i], "\t")
-        if fields.len() != 2 { continue }
-        if !global_scope && fields[0] != dir { continue }
-        let cmd = fields[1]
-        if allowed(fields[0], cmd) && matches(cmd, needle.view_of()) && seen.insert_str_view(cmd) {
-            output.push(cmd)
-            output.push("\n")
-        }
-    }
-    output
-}
-
 priv fn run(args: Vec<str>) -> u8
     needs { std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Tty }
     fails { std.sys.IoError, std.Malformed, std.os.Errno } {
@@ -60,7 +37,7 @@ priv fn run(args: Vec<str>) -> u8
         return 0
     }
     if args.len() == 1 && args[0] == "setup" {
-        let _ = history_io("")?
+        let _ = history_io(.Prepare)?
         setup()?
         return 0
     }
@@ -74,11 +51,10 @@ priv fn run(args: Vec<str>) -> u8
     let pair = std.text.split(request, "\t")
     if pair.len() != 2 || !safe_field(pair[0]) || !safe_field(pair[1]) { return 0 }
     if record {
-        if allowed(pair[0], pair[1]) { let _ = history_io("${request}\n")? }
+        if allowed(pair[0], pair[1]) { let _ = history_io(.Append { record: "${request}\n" })? }
         return 0
     }
-    let history = history_io("")?
-    let result = pick(history, pair[0], pair[1], args[1] == "global")?
+    let result = history_io(.Search { cwd: pair[0].clone(), query: pair[1].clone(), global_scope: args[1] == "global" })?
     std.sys.Stdio.write_out(result)?
     0
 }
