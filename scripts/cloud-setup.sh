@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run during the network-enabled environment setup phase.
 set -eu
+if [ -n "${SSL_CERT_FILE:-}" ]; then export GIT_SSL_CAINFO="$SSL_CERT_FILE"; fi
 if ! command -v zsh >/dev/null || ! command -v clang >/dev/null || ! command -v ld.lld >/dev/null; then
   apt-get update
   apt-get install -y zsh clang lld
