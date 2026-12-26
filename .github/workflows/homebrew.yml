@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/homebrew.yml, Formula/pulse.rb]
+    paths: [.github/workflows/homebrew.yml, Formula/pulse.rb, scripts/release-notes.md]
 permissions:
   contents: read
 jobs:
@@ -28,3 +28,21 @@ jobs:
           brew test mkusaka/pulse/pulse
           test "$(pulse --version)" = "pulse $(cat VERSION)"
           PULSE_TEST_BIN="$(command -v pulse)" python3 tests/test_pulse.py -v
+  sync-notes:
+    needs: install
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Keep release instructions in sync with the tested install path
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(cat VERSION)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release edit "$tag" --notes-file scripts/release-notes.md

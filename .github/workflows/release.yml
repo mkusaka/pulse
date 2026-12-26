@@ -66,7 +66,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "$tag"; fi
           (cd dist && sha256sum *.tar.gz pulse.rb | tee SHA256SUMS)
           gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Pulse $tag" \
-            --notes 'Install with `brew install mkusaka/tap/pulse`, then run `pulse setup` and restart zsh. History is stored locally in plaintext.'
+            --notes-file scripts/release-notes.md
       - name: Notify the Homebrew tap when a scoped token is configured
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

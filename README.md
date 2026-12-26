@@ -96,6 +96,7 @@ A change to VERSION on main, a matching vX.Y.Z tag or a manual dispatch
 starts the release workflow. All three native builds must pass before
 publication. The release includes tarballs, SHA256SUMS and pulse.rb.
 Copy the verified release formula to Formula/pulse.rb in this repository.
-If a scoped HOMEBREW_TAP_TOKEN is available, the workflow dispatches the
-tap update. Otherwise copy the verified pulse.rb to Formula/pulse.rb in
-mkusaka/homebrew-tap. Run the Homebrew workflow after updating the tap.
+The Homebrew workflow verifies the published formula on each platform
+and synchronizes release instructions from scripts/release-notes.md.
+A scoped HOMEBREW_TAP_TOKEN optionally dispatches a second copy to
+mkusaka/homebrew-tap. The installation above needs no cross-repository token.
