@@ -6,6 +6,23 @@ priv fn get_byte(tty: std.os.Fd) -> u8 needs { std.os.Libc } fails { std.os.Errn
     b[0]
 }
 
+// A tty can report readiness on Darwin without an available input byte.
+// Bound every continuation read so a standalone Escape always cancels.
+priv fn continuation(tty: std.os.Fd) -> u8 needs { std.os.Libc } fails { std.os.Errno } {
+    let raw = tty.borrow().raw_fd()
+    std.os.fcntl_nonblocking(raw, true)?
+    defer { let _ = try std.os.fcntl_nonblocking(raw, false) }
+    let i: u64 = 0
+    while i < 20 {
+        try { return get_byte(tty)? } catch {
+            std.os.Errno { code } => if code != std.os.EAGAIN { fail std.os.Errno { code } }
+        }
+        let _ = std.os.term_poll(-1, 0, 5)
+        i += 1
+    }
+    0
+}
+
 priv fn paste(tty: std.os.Fd) -> str needs { std.os.Libc } fails { std.os.Errno, std.Malformed } {
     let data = std.bytes.Bytes.new()
     let end: [u8] = b"\x1b[201~"
@@ -83,13 +100,12 @@ priv fn interactive(tty: std.os.Fd, history: str, dir: str, initial: str, all_di
         if key == 18 { global_scope = !global_scope; dirty = true; continue }
         if key == 8 || key == 127 { query = backspace(query)?; dirty = true; continue }
         if key == 27 {
-            if std.os.term_poll(tty.borrow().raw_fd(), std.os.POLLIN, 100) != 1 { return "" }
-            let prefix = get_byte(tty)?
+            let prefix = continuation(tty)?
             if prefix != 91 && prefix != 79 { return "" }
-            let code = get_byte(tty)?
+            let code = continuation(tty)?
             if code == 65 && selected > 0 { selected -= 1 }
             if code == 66 && selected + 1 < count { selected += 1 }
-            if code == 50 && get_byte(tty)? == 48 && get_byte(tty)? == 48 && get_byte(tty)? == 126 {
+            if code == 50 && continuation(tty)? == 48 && continuation(tty)? == 48 && continuation(tty)? == 126 {
                 query.push(paste(tty)?)
                 dirty = true
             }
