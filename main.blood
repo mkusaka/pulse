@@ -29,7 +29,7 @@ priv fn run(args: Vec<str>) -> u8
     needs { std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Tty }
     fails { std.sys.IoError, std.Malformed, std.os.Errno } {
     if args.len() == 1 && args[0] == "--version" {
-        std.sys.Stdio.write_out("pulse 0.1.0\n")?
+        std.sys.Stdio.write_out("pulse 0.1.1\n")?
         return 0
     }
     if args.len() == 2 && args[0] == "init" && args[1] == "zsh" {

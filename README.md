@@ -44,6 +44,8 @@ Both entry points start with your current input. Type to filter or use
 Backspace to shorten the query. Matching uses Unicode lowercasing and
 ordered subsequences. Results show the newest occurrence of each matching
 command in scope. Directory matching uses the shell's logical PWD.
+A count such as `7+` is a lower bound. Moving down loads older matches
+without changing the result order.
 
 ## Privacy and storage
 
@@ -88,6 +90,27 @@ hooks and applies the selection to ZLE.
 For Codex Cloud, run `sh scripts/cloud-setup.sh` in the network-enabled
 setup phase on a Debian-based image. Installing missing build tools
 requires root. Atuin is cloned into a sibling directory for reference.
+
+## Performance
+
+Search reads backwards in 32 KiB windows, stopping when the current
+page and one more candidate are available. Extending the query filters
+the hits already found before reading older rows. Backspace and scope
+changes start at the newest row again. A rare or absent match can still
+require a scan of the whole file. No persistent search index is created.
+
+To measure input-to-output latency on your machine, run:
+
+```sh
+python3 scripts/bench.py ./pulse --rounds 30 --sizes 10000 100000
+```
+
+The benchmark drives zsh in a pseudo-terminal with synthetic history
+under a temporary home. It reports median and p95 milliseconds after
+one warm-up round. Times include the shell and exclude terminal emulator
+painting. `record + prompt` includes running the zsh no-op and redrawing
+the prompt. The two no-match cases distinguish a missing byte from a
+query whose individual characters occur but never in the requested order.
 
 ## Release
 

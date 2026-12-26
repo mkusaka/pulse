@@ -67,7 +67,7 @@ class Pulse(unittest.TestCase):
         for _ in range(2):
             subprocess.run([BIN, "setup"], env=self.env, check=True, capture_output=True)
         self.assertEqual(rc.read_text(), 'export PRESERVE=yes\neval "$(pulse init zsh)"\n')
-        self.assertEqual(subprocess.check_output([BIN, "--version"]), b"pulse 0.1.0\n")
+        self.assertEqual(subprocess.check_output([BIN, "--version"]), b"pulse 0.1.1\n")
         self.assertEqual(self.history.read_bytes(), b"")
 
     def test_setup_rejects_symlink(self):
