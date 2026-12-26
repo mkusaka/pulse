@@ -1,0 +1,73 @@
+namespace pulse
+
+// Match Unicode scalars in order. The caller folds the query once per search.
+priv fn matches(command: str, needle: [u32]) -> bool {
+    if needle.len == 0 { return true }
+    let i: u64 = 0
+    for c: u32 in std.text.lower(command).chars() {
+        if c == needle[i] {
+            i += 1
+            if i == needle.len { return true }
+        }
+    }
+    false
+}
+
+priv fn safe_field(s: str) -> bool {
+    for c: u32 in s.chars() {
+        if c < 32 || (c >= 127 && c <= 159) { return false }
+    }
+    true
+}
+
+priv fn allowed(dir: str, command: str) -> bool {
+    dir != "" && command != "" && !std.text.starts_with(command, " ")
+        && safe_field(dir) && safe_field(command)
+}
+
+priv fn search(history: str, dir: str, query: str, global_scope: bool) -> str {
+    let needle: Vec<u32> = []
+    for c: u32 in std.text.lower(query).chars() { needle.push(c) }
+    let seen: Set<str> = Set.new<str>()
+    let rows = std.text.split(history, "\n")
+    let output: str = ""
+    // A final unterminated record may still be in flight.
+    let i = rows.len()
+    if i > 0 { i -= 1 }
+    while i > 0 {
+        i -= 1
+        let fields = std.text.split(rows[i], "\t")
+        if fields.len() != 2 { continue }
+        if !global_scope && fields[0] != dir { continue }
+        let cmd = fields[1]
+        if allowed(fields[0], cmd) && matches(cmd, needle.view_of()) && seen.insert_str_view(cmd) {
+            output.push(cmd)
+            output.push("\n")
+        }
+    }
+    output
+}
+
+// stdin carries the working directory and the command or query, never argv.
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let input = std.sys.Stdio.read_all_bytes(1048576)?
+    let request = std.text.from_utf8_slice(input.view_of())?
+    let pair = std.text.split(request, "\t")
+    if pair.len() != 2 || !safe_field(pair[0]) || !safe_field(pair[1]) { return 2 }
+    if args.len() == 1 && args[0] == "record" {
+        if allowed(pair[0], pair[1]) {
+            std.sys.Stdio.write_out("${request}\n")?
+        }
+        return 0
+    }
+    if args.len() != 3 || args[0] != "search" || (args[1] != "global" && args[1] != "directory") { return 2 }
+    let history = std.sys.Fs.read_text(args[2])?
+    std.sys.Stdio.write_out(search(history, pair[0], pair[1], args[1] == "global"))?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemStdio } {
+        try { run(std.os.args())? } catch { _ => 1 }
+    }
+}

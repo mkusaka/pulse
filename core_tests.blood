@@ -1,0 +1,21 @@
+namespace pulse
+
+test "fuzzy matching preserves order and ignores case" {
+    assert search("/a\tGit Status\n/a\tstag\n", "/a", "gts", false) == "Git Status\n"
+    assert search("/a\tcafé build\n", "/a", "Éb", false) == "café build\n"
+}
+
+test "deduplicate after filtering and keep newest first" {
+    let rows = "/a\tx\n/a\ty\n/b\tx\n/a/child\tz\n"
+    assert search(rows, "/a", "", false) == "y\nx\n"
+    assert search(rows, "/a", "", true) == "z\nx\ny\n"
+    assert search(rows, "/b", "y", false) == ""
+}
+
+test "ignore malformed, unsafe and incomplete records" {
+    assert search("bad\n/a\tok\n/a\t hidden\n/a\tunclosed", "/a", "", true) == "ok\n"
+    assert !allowed("/a", " hi")
+    assert !allowed("/a", "")
+    assert !allowed("/a", "one\ntwo")
+    assert !allowed("/a\tb", "test")
+}
