@@ -68,7 +68,10 @@ _pulse_search() {
         fi
       done
       zle -R "pulse [$scope] $query  ($#hits)" "${display[@]}"
-      read -rsk 1 key || return 0
+      # Poll before reading so a restarted syscall cannot swallow SIGINT.
+      while ! read -t 0.2 -k 1 -s -r key; do
+        [[ -t 0 && -o zle ]] || return 0
+      done
       case $key in
         $'\x12')
           if [[ $scope == global ]]; then scope=directory; else scope=global; fi

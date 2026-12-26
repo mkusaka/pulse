@@ -110,7 +110,7 @@ class Pulse(unittest.TestCase):
         step(b"\x12", b"LOCAL_TWO")
         step(b"\x1b[B", b"> print LOCAL_TWO")
         step(b"\t", b"READY> print LOCAL_TWO")
-        step(b"_EDIT\r", b"READY>")
+        step(b"_EDIT\r", b"READY> \x1b")
         self.assertIn("/\tprint LOCAL_TWO_EDIT\n", self.history.read_text())
         step(b"LOCO\x12", b"> print LOCAL_TWO_EDIT")
         step(b"\x7f", b"LOCAL_ONE")
