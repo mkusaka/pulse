@@ -1,23 +1,23 @@
 class Pulse < Formula
   desc "Local fuzzy shell history search for zsh"
   homepage "https://github.com/mkusaka/pulse"
-  version "0.1.2"
+  version "0.1.3"
   license "MIT"
 
   on_macos do
     depends_on arch: :arm64
     depends_on macos: :sequoia
-    url "https://github.com/mkusaka/pulse/releases/download/v0.1.2/pulse-macos-arm64.tar.gz"
-    sha256 "08e97bfe73d5949ed4c675d0fc6e95e1026787719302c640fbf93da2de5d6220"
+    url "https://github.com/mkusaka/pulse/releases/download/v0.1.3/pulse-macos-arm64.tar.gz"
+    sha256 "c6ab3610ae76ab1ed2b3f13eaeeb9d5c34dda75254d81624b30153bc3ec2b326"
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/mkusaka/pulse/releases/download/v0.1.2/pulse-linux-arm64.tar.gz"
-      sha256 "48258b24fbed4e5a8ac378e5417f5068b7b3a239ac0033e6c7afe6fd8947641c"
+      url "https://github.com/mkusaka/pulse/releases/download/v0.1.3/pulse-linux-arm64.tar.gz"
+      sha256 "950b984be77440cd8aac8f657a512a6425fb056e186a6c6bb5d4f40fe6c59097"
     else
-      url "https://github.com/mkusaka/pulse/releases/download/v0.1.2/pulse-linux-x86_64.tar.gz"
-      sha256 "aa15920e93fd738d2e877dfed78d03c4311baa6b55be2bd8543a56c2614b5c52"
+      url "https://github.com/mkusaka/pulse/releases/download/v0.1.3/pulse-linux-x86_64.tar.gz"
+      sha256 "f9483374796b764653e130f50b8ee9ff7097bc25a25e200c4ba4c6eb724c0667"
     end
   end
 
