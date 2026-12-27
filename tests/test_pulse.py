@@ -71,7 +71,7 @@ class Pulse(unittest.TestCase):
         for _ in range(2):
             subprocess.run([BIN, "setup"], env=self.env, check=True, capture_output=True)
         self.assertEqual(rc.read_text(), 'export PRESERVE=yes\neval "$(pulse init zsh)"\n')
-        self.assertEqual(subprocess.check_output([BIN, "--version"]), b"pulse 0.1.2\n")
+        self.assertEqual(subprocess.check_output([BIN, "--version"]), b"pulse 0.1.3\n")
         self.assertEqual(self.history.read_bytes(), b"")
 
     def test_setup_rejects_symlink(self):
@@ -154,6 +154,30 @@ class Pulse(unittest.TestCase):
             step(b"literal" + key, b"> " + command.encode() + b"edited")
             step(b"\r", PROMPT)
             self.assertEqual(self.history.read_text().splitlines()[1:], [edited, edited])
+
+    def test_anchors_across_windows(self):
+        step = self.start_widget()
+        # Every window contains the probe characters, in the wrong order.
+        self.history.write_text(f"{ROOT}\tgit status\n/other\tgit stats\n"
+                                + "/other\tstatus git --short\n" * 20000
+                                + f"{ROOT}\tgit status -s\n/other\techo git status\n")
+        step(b"^git status\x12", b"(2)\r\n> git status -s\r\n  git status\r\n")
+        step(b"$", b"(1)\r\n> git status\r\n")
+        step(b"\x7f", b"(2)\r\n> git status -s\r\n")
+        step(b"\x03", b"READY> ^git status")
+        step(b"\x15status$\x1b[A", b"[directory] status$  (1)\r\n> git status\r\n")
+        step(b"\x12", b"[global] status$  (2)\r\n> echo git status\r\n")
+        step(b"\t", b"READY> echo git status")
+
+    def test_probe_filter_on_disk(self):
+        step = self.start_widget()
+        self.history.write_text("/a\toldest statusflag\n/a\ttttttt\n/a\tKeep\n"
+                                + "/a\ttest\n/a\tgit diff --stat\n/a\tpack\n" * 30000)
+        for query, hit in [(b"stflag", b"oldest statusflag"), (b"tttttt", b"tttttt"),
+                           (b"keep", "Keep".encode())]:
+            step(query + b"\x12", b"(1)\r\n> " + hit + b"\r\n")
+            step(b"\x03", b"READY> " + query)
+            step(b"\x15", b"\x08")
 
     def test_widget(self):
         step = self.start_widget()

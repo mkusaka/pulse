@@ -23,6 +23,8 @@ def generate(history, n, cwd):
             cmd = ("git status", "cargo test", "git diff --stat",
                    "docker compose up", f"git show feature/{i}",
                    f"rg TODO src/{i}", f"cd /work/{i}", f"echo build-{i}")[i % 8]
+            if i == 0:
+                cmd = "echo statusflag"
             print(f"{directory}\t{cmd}", file=out)
 
 
@@ -61,6 +63,10 @@ def bench(binary, n, rounds, base):
             step(b"\x03", b"BENCH> ")
             step(b"\x1b[A", b"> :", "Up")
             step(b"\x03", b"BENCH> ")
+            # The other rows contain the required characters in the wrong order.
+            step(b"stflag\x12", b"(1)\r\n> echo statusflag", "oldest match")
+            step(b"\x03", b"BENCH> stflag")
+            step(b"\x15", b"\x08")
             for query, label in [(b"zzzzzz", "absent byte"),
                                  (b"zzrare", "absent first byte"),
                                  (b"tttttt", "no subsequence")]:

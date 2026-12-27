@@ -44,6 +44,19 @@ Both entry points start with your current input. Type to filter or use
 Backspace to shorten the query. Matching uses Unicode lowercasing and
 ordered subsequences. Results show the newest occurrence of each matching
 command in scope. Directory matching uses the shell's logical PWD.
+Use anchors for contiguous, case-insensitive matches across the whole query.
+
+| Query | Matches |
+| --- | --- |
+| `^git` | Commands starting with `git` |
+| `status$` | Commands ending with `status` |
+| `^git status$` | Only `git status`, ignoring case |
+| `\^git` or `cost\$` | A literal leading caret or trailing dollar sign in a fuzzy query |
+
+A lone `^` or `$` is literal. Interior characters such as the `$` in
+`echo $HOME` are literal too. Spaces are significant. No regular expressions
+or shell expansions are evaluated during search.
+
 A count such as `7+` is a lower bound. Moving down loads older matches
 without changing the result order.
 
@@ -93,10 +106,14 @@ requires root. Atuin is cloned into a sibling directory for reference.
 
 ## Performance
 
-Search reads backwards in 32 KiB windows, stopping when the current
-page and one more candidate are available. ASCII windows missing the
-first or last query character in both cases can be skipped. Windows
-with non-ASCII bytes retain the Unicode matching path. Extending the query filters
+Search starts with a 32 KiB window at the end of the file and stops
+when the current page and one more candidate are available. ASCII windows
+missing the
+first or last query character in both cases can be skipped.
+For longer scans, Pulse samples 4 KiB to select uncommon query bytes,
+then reads 128 KiB windows. SIMD masks check 64 bytes at a time for
+line boundaries and required characters. Rows containing non-ASCII
+bytes retain the Unicode matching path. Extending the query filters
 the hits already found before reading older rows. Backspace and scope
 changes start at the newest row again. A rare or absent match can still
 require a scan of the whole file. No persistent search index is created.
@@ -104,7 +121,7 @@ require a scan of the whole file. No persistent search index is created.
 To measure input-to-output latency on your machine, run:
 
 ```sh
-python3 scripts/bench.py ./pulse --rounds 30 --sizes 10000 100000
+python3 scripts/bench.py ./pulse --rounds 30 --sizes 10000 100000 1000000
 ```
 
 The benchmark drives zsh in a pseudo-terminal with synthetic history

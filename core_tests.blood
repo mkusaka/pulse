@@ -118,3 +118,73 @@ test "window filters preserve case folding and split commands at every boundary"
     assert search("/d\tZiP\n", "/d", "zp", true) == "ZiP\n"
     assert search("/d\tzip\n", "/d", "xp", true) == ""
 }
+
+// Prefix and suffix cases from Atuin test_search_fuzzy. Pulse applies
+// anchors to the whole query so that ^git status$ is an exact command.
+test "anchors require contiguous text at command boundaries" {
+    let rows = "/d\tls /home/ellie\n/d\tls /home/frank\n/d\tcd /home/Ellie\n/d\t/home/ellie/.bin/rustup\n"
+    assert search(rows, "/d", "^ls", true) == "ls /home/frank\nls /home/ellie\n"
+    assert search(rows, "/d", "ellie$", true) == "cd /home/Ellie\nls /home/ellie\n"
+    let git = "/a\tGit Status\n/b\techo git status\n/a\tgit status -s\n/a\tgit stash\n"
+    assert search(git, "/a", "^git status$", true) == "Git Status\n"
+    assert search(git, "/a", "^gt", true) == ""
+    assert search(git, "/a", "sts$", true) == ""
+    assert search(git, "/a", "status$", false) == "Git Status\n"
+    assert search(git, "/a", "^$", true) == ""
+    assert search("/a\tCAFÉ\n", "/a", "^café$", true) == "CAFÉ\n"
+    assert search("/a\tKeep\n", "/a", "keep$", true) == "Keep\n"
+}
+
+test "shell punctuation and escaped boundary markers stay literal" {
+    let rows = "/a\techo \x24HOME\n/a\techo ^a\n/a\techo a$\n"
+    assert search(rows, "/a", "\x24HOME", true) == "echo \x24HOME\n"
+    assert search(rows, "/a", "\\^a", true) == "echo ^a\n"
+    assert search(rows, "/a", "a\\$", true) == "echo a$\n"
+    assert search(rows, "/a", "^", true) == "echo ^a\n"
+    assert search(rows, "/a", "$", true) == "echo a$\necho \x24HOME\n"
+}
+
+test "suffix removal and literal dollar conversion reopen older rows" {
+    let rows: [u8] = b"/d\tgit$var\n/d\tgit\n/d\tgit status\n"
+    let r = begin_search(rows.len, "git$")
+    scan(mut r, rows, 0, "/d", true, 7)
+    assert r.hits.len() == 1
+    let next = refine(r, rows.len, "git\x24v")
+    assert next.offset == rows.len
+    scan(mut next, rows, 0, "/d", true, 7)
+    assert next.hits.len() == 1
+    assert next.hits[0] == "git\x24var"
+}
+
+priv fn verify_filter(rows: str, query: str, global_scope: bool) {
+    let data: [u8] = rows
+    let fast = begin_search(data.len, query)
+    choose_probe(mut fast, data)
+    assert fast.required > 0
+    let target: u64 = 1
+    while fast.offset > 0 {
+        let end = fast.offset
+        scan(mut fast, data[0..end], 0, "/d", global_scope, target)
+        assert fast.offset < end
+        target += 1
+    }
+    let output = ""
+    for hit in fast.hits {
+        output.push(hit)
+        output.push("\n")
+    }
+    assert output == search(rows, "/d", query, global_scope)
+}
+
+test "SIMD filtering agrees with scalar scans at every lane and page boundary" {
+    let pad = ""
+    for i in 0u64..64 {
+        let rows = "/d\told KP\n/d\ttttttt\n/b\tkp\n/d\tKeep\n/d\tK${pad}${pad}${pad}P\n/d\ttT${pad}ttTT\n/d\tkp\n/d\tignored${pad}\n"
+        verify_filter(rows, "kp", true)
+        verify_filter(rows, "kp", false)
+        verify_filter(rows, "^k", true)
+        verify_filter(rows, "p$", false)
+        verify_filter(rows, "tttttt", true)
+        pad.push("a")
+    }
+}
