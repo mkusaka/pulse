@@ -11,6 +11,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# Wait for ZLE to finish starting a fresh prompt. A widget redraw on
+# cancellation reuses the current editor and only clears the line.
+PROMPT = b"READY> \x1b[K\x1b[?2004h"
+REDRAW = b"READY> \x1b[K"
 BIN = Path(os.environ.get("PULSE_TEST_BIN", ROOT / "pulse")).absolute()
 
 
@@ -67,7 +71,7 @@ class Pulse(unittest.TestCase):
         for _ in range(2):
             subprocess.run([BIN, "setup"], env=self.env, check=True, capture_output=True)
         self.assertEqual(rc.read_text(), 'export PRESERVE=yes\neval "$(pulse init zsh)"\n')
-        self.assertEqual(subprocess.check_output([BIN, "--version"]), b"pulse 0.1.1\n")
+        self.assertEqual(subprocess.check_output([BIN, "--version"]), b"pulse 0.1.2\n")
         self.assertEqual(self.history.read_bytes(), b"")
 
     def test_setup_rejects_symlink(self):
@@ -85,11 +89,8 @@ class Pulse(unittest.TestCase):
         self.assertEqual(self.record("last").returncode, 0)
         self.assertEqual(len(self.history.read_text().splitlines()), 100001)
 
-    def test_widget(self):
+    def start_widget(self):
         subprocess.run([BIN, "setup"], env=self.env, check=True, capture_output=True)
-        # The oldest hit is beyond a large UTF-8 row and several read windows.
-        self.history.write_text("/a\toldest_hit\n/a\t" + "é" * 40000 + "\n" +
-                                "".join(f"/a\tshow {i}\n" for i in range(100000)))
         pid, fd = pty.fork()
         if not pid:
             os.chdir(ROOT)
@@ -114,8 +115,51 @@ class Pulse(unittest.TestCase):
                     data += os.read(fd, 8192)
             self.assertIn(marker, data[-8192:])
 
-        step(b"", b"READY>")
-        step(b"source ~/.zshrc\r", b"READY>")
+        step(b"", PROMPT)
+        step(b"source ~/.zshrc\r", PROMPT)
+        return step
+
+    # Shared behavior from Atuin crates/atuin/tests/e2e_pty.rs
+    # at 1c0ee691f91544d0debcaef1bf234ca9e5eb602d, adapted to Pulse's ZLE keys.
+    def test_empty_history_search_can_be_cancelled(self):
+        step = self.start_widget()
+        for key in (b"\x12", b"\x1b[A"):
+            step(key, b"(0)")
+            step(b"\x03", REDRAW)
+        step(b"print RESUMED\r", b"\r\nRESUMED\r\n")
+        self.assertEqual(self.history.read_text(), f"{ROOT}\tprint RESUMED\n")
+
+    def test_filter_switching_changes_results(self):
+        step = self.start_widget()
+        self.history.write_text(f"{ROOT}\tprint MATCH_LOCAL\n"
+                                f"{ROOT}/child\tprint MATCH_CHILD\n"
+                                "/other\tprint MATCH_REMOTE\n/other\tprint unrelated\n")
+        step(b"MATCH\x12", b"> print MATCH_REMOTE")
+        step(b"\x1b[B", b"> print MATCH_CHILD")
+        step(b"\x12", b"[directory] MATCH  (1)\r\n> print MATCH_LOCAL")
+        step(b"\x12", b"[global] MATCH  (3)\r\n> print MATCH_REMOTE")
+        step(b"\x03", b"READY> MATCH")
+
+    def test_edit_and_run_from_both_bindings(self):
+        step = self.start_widget()
+        command = r"print -r -- 'literal $HOME * \path'  "
+        for key in (b"\x12", b"\x1b[A"):
+            self.history.write_text(f"{ROOT}\t{command}\n")
+            step(b"literal" + key, b"> " + command.encode())
+            step(b"\t", b"READY> print -r")
+            self.assertEqual(len(self.history.read_text().splitlines()), 1)
+            step(b"edited\r", PROMPT)
+            edited = f"{ROOT}\t{command}edited"
+            self.assertEqual(self.history.read_text().splitlines()[-1], edited)
+            step(b"literal" + key, b"> " + command.encode() + b"edited")
+            step(b"\r", PROMPT)
+            self.assertEqual(self.history.read_text().splitlines()[1:], [edited, edited])
+
+    def test_widget(self):
+        step = self.start_widget()
+        # The oldest hit is beyond a large UTF-8 row and several read windows.
+        self.history.write_text("/a\toldest_hit\n/a\t" + "é" * 40000 + "\n" +
+                                "".join(f"/a\tshow {i}\n" for i in range(100000)))
         step(b"oldest\x12", b"> oldest_hit")
         step(b"\x03", b"READY> oldest")
         step(b"\x15show\x12", b"> show 99999")
@@ -125,20 +169,20 @@ class Pulse(unittest.TestCase):
         step(b"0", b"> show 99990\r\n")
         step(b"\x7f", b"> show 99999\r\n")
         step(b"\x1b", b"READY> show")
-        step(b"\x15print LOCAL_ONE\r", b"READY>")
-        step(b"print LOCAL_TWO\r", b"READY>")
-        step(b"cd /\r", b"READY>")
-        step(b"print REMOTE\r", b"READY>")
+        step(b"\x15print LOCAL_ONE\r", PROMPT)
+        step(b"print LOCAL_TWO\r", PROMPT)
+        step(b"cd /\r", PROMPT)
+        step(b"print REMOTE\r", PROMPT)
         step(b"\x12", b"> print REMOTE")
         step(b"\x1b[200~ONE\x1b[201~", b"> print LOCAL_ONE")
         step(b"\x1b[200~bad\nprint ACCIDENT\x1b[201~", b"> print LOCAL_ONE")
-        step(b"\x1b", b"READY>")
+        step(b"\x1b", REDRAW)
         self.assertNotIn("ACCIDENT", self.history.read_text())
         step(b"print\x1b[A", b"> print REMOTE")
         step(b"\x12", b"LOCAL_TWO")
         step(b"\x1b[B", b"> print LOCAL_TWO")
         step(b"\t", b"READY> print LOCAL_TWO")
-        step(b"_EDIT\r", b"READY> \x1b")
+        step(b"_EDIT\r", PROMPT)
         self.assertIn("/\tprint LOCAL_TWO_EDIT\n", self.history.read_text())
         step(b"LOCO\x12", b"> print LOCAL_TWO_EDIT")
         step(b"\x7f", b"LOCAL_ONE")
@@ -146,7 +190,7 @@ class Pulse(unittest.TestCase):
         step(b"\x15REM\x12", b"> print REMOTE")
         step(b"\x03", b"READY> REM")
         step(b"\x12", b"> print REMOTE")
-        step(b"\r", b"READY> \x1b")
+        step(b"\r", PROMPT)
         self.assertEqual(self.history.read_text().splitlines()[-1], "/\tprint REMOTE")
 
 

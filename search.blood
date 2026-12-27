@@ -30,8 +30,7 @@ priv fn possible(bytes: [u8], needle: [u32]) -> bool {
 }
 
 priv fn consider(mut results: Results, row: [u8], dir: str, global_scope: bool) {
-    let tab: u64 = 0
-    while tab < row.len && row[tab] != 9 { tab += 1 }
+    let tab = std.bytes.find_byte(row, 0, row.len, 9)
     if tab == 0 || tab == row.len { return }
     let path = row[0..tab]
     if !global_scope && !std.bytes.eq(path, dir) { return }
@@ -52,11 +51,18 @@ priv fn consider(mut results: Results, row: [u8], dir: str, global_scope: bool) 
 priv fn can_skip(block: [u8], needle: [u32]) -> bool {
     if needle.len == 0 { return false }
     let last = needle[needle.len - 1]
-    if last > 127 { return std.bytes.is_ascii(block) }
-    let b = last.to_u8()
+    if missing(block, last) || (needle[0] != last && missing(block, needle[0])) {
+        return std.bytes.is_ascii(block)
+    }
+    false
+}
+
+priv fn missing(block: [u8], scalar: u32) -> bool {
+    if scalar > 127 { return true }
+    let b = scalar.to_u8()
     if std.bytes.rfind_byte(block, b) is .Some(_) { return false }
     if b >= 97 && b <= 122 && std.bytes.rfind_byte(block, b - 32) is .Some(_) { return false }
-    std.bytes.is_ascii(block)
+    true
 }
 
 // Only consume complete rows. Re-read a partial leading row in the next
@@ -69,14 +75,15 @@ priv fn scan(mut results: Results, block: [u8], base: u64, dir: str, global_scop
         (!global_scope && std.bytes.rfind(block, dir) is .None) {
         if base == 0 { results.offset = 0; return }
         // Preserve the row that straddles the lower edge of the window.
-        let first: u64 = 0
-        while first < end && block[first] != 10 { first += 1 }
+        let first = std.bytes.find_byte(block, 0, end, 10)
         results.offset = base + first + 1
         return
     }
     while end > 0 && results.hits.len() < target {
-        let start = end - 1
-        while start > 0 && block[start - 1] != 10 { start -= 1 }
+        let start = match std.bytes.rfind_byte(block[0..end - 1], 10) {
+            .Some(i) => i + 1,
+            .None => 0u64,
+        }
         if start == 0 && base != 0 { break }
         consider(mut results, block[start..end - 1], dir, global_scope)
         end = start

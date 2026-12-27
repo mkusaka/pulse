@@ -92,3 +92,29 @@ test "refine keeps older matches reachable and backspace resets the scan" {
     assert third.offset == rows.len
     assert third.hits.len() == 0
 }
+
+// Shared ordered-subsequence cases from Atuin test_search_fuzzy,
+// crates/atuin-client/src/database.rs at 1c0ee691f91544d0debcaef1bf234ca9e5eb602d.
+// Pulse uses newest-first ordering and does not interpret search operators.
+test "Atuin fuzzy path queries respect order across skipped characters" {
+    let rows = "/d\tls /home/ellie\n/d\tls /home/frank\n/d\tcd /home/Ellie\n/d\t/home/ellie/.bin/rustup\n"
+    assert search(rows, "/d", "ls/", true) == "ls /home/frank\nls /home/ellie\n"
+    assert search(rows, "/d", "/h/e", true) == "/home/ellie/.bin/rustup\ncd /home/Ellie\nls /home/ellie\n"
+    assert search(rows, "/d", "ellie/home", true) == ""
+}
+
+test "window filters preserve case folding and split commands at every boundary" {
+    let rows: [u8] = b"/d\tZip\n/d\tmore\n/d\tother\n"
+    for split in 1u64..rows.len {
+        let r = begin_search(rows.len, "zp")
+        scan(mut r, rows[split..rows.len], split, "/d", false, 7)
+        let end = r.offset
+        scan(mut r, rows[0..end], 0, "/d", false, 7)
+        assert r.hits.len() == 1
+        assert r.hits[0] == "Zip"
+    }
+    assert search("/d\tKeep\n", "/d", "kp", true) == "Keep\n"
+    assert search("/d\tÆther\n", "/d", "ær", true) == "Æther\n"
+    assert search("/d\tZiP\n", "/d", "zp", true) == "ZiP\n"
+    assert search("/d\tzip\n", "/d", "xp", true) == ""
+}

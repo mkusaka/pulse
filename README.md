@@ -94,7 +94,9 @@ requires root. Atuin is cloned into a sibling directory for reference.
 ## Performance
 
 Search reads backwards in 32 KiB windows, stopping when the current
-page and one more candidate are available. Extending the query filters
+page and one more candidate are available. ASCII windows missing the
+first or last query character in both cases can be skipped. Windows
+with non-ASCII bytes retain the Unicode matching path. Extending the query filters
 the hits already found before reading older rows. Backspace and scope
 changes start at the newest row again. A rare or absent match can still
 require a scan of the whole file. No persistent search index is created.
@@ -109,8 +111,8 @@ The benchmark drives zsh in a pseudo-terminal with synthetic history
 under a temporary home. It reports median and p95 milliseconds after
 one warm-up round. Times include the shell and exclude terminal emulator
 painting. `record + prompt` includes running the zsh no-op and redrawing
-the prompt. The two no-match cases distinguish a missing byte from a
-query whose individual characters occur but never in the requested order.
+the prompt. The no-match cases cover a missing final byte, a missing first byte
+and a query whose characters occur but never in the requested order.
 
 ## Release
 

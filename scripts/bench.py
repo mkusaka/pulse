@@ -61,7 +61,9 @@ def bench(binary, n, rounds, base):
             step(b"\x03", b"BENCH> ")
             step(b"\x1b[A", b"> :", "Up")
             step(b"\x03", b"BENCH> ")
-            for query, label in [(b"zzzzzz", "absent byte"), (b"tttttt", "no subsequence")]:
+            for query, label in [(b"zzzzzz", "absent byte"),
+                                 (b"zzrare", "absent first byte"),
+                                 (b"tttttt", "no subsequence")]:
                 step(query + b"\x12", b"(0)", label)
                 step(b"x", b"(0)", "extend no match")
                 step(b"\x03", b"BENCH> " + query)

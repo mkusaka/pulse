@@ -12,8 +12,11 @@ priv fn shell_init() -> str {
     script.push("}\n")
     script.push("_pulse_search() {\n")
     script.push("  emulate -L zsh\n")
+    // zsh runs the last pipeline stage in the widget. Preserve literal input
+    // and require a complete response before updating ZLE.
     script.push("  local result\n")
-    script.push("  result=\x24(builtin printf '%s\\t%s' \"\x24PWD\" \"\x24BUFFER\" | command pulse search \"\x241\") || return 0\n")
+    script.push("  setopt pipefail\n")
+    script.push("  builtin printf '%s\\t%s' \"\x24PWD\" \"\x24BUFFER\" | command pulse search \"\x241\" | IFS= builtin read -r result || return 0\n")
     script.push("  zle reset-prompt\n")
     script.push("  [[ \x24result == (edit|run)\x24'\\t'* ]] || return 0\n")
     script.push("  BUFFER=\x24{result#*\x24'\\t'}\n")

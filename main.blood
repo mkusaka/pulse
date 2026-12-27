@@ -29,7 +29,7 @@ priv fn run(args: Vec<str>) -> u8
     needs { std.sys.Stdio, std.sys.Env, std.os.Libc, std.sys.Tty }
     fails { std.sys.IoError, std.Malformed, std.os.Errno } {
     if args.len() == 1 && args[0] == "--version" {
-        std.sys.Stdio.write_out("pulse 0.1.1\n")?
+        std.sys.Stdio.write_out("pulse 0.1.2\n")?
         return 0
     }
     if args.len() == 2 && args[0] == "init" && args[1] == "zsh" {
@@ -55,7 +55,7 @@ priv fn run(args: Vec<str>) -> u8
         return 0
     }
     let result = history_io(.Search { cwd: pair[0].clone(), query: pair[1].clone(), global_scope: args[1] == "global" })?
-    std.sys.Stdio.write_out(result)?
+    std.sys.Stdio.write_out("${result}\n")?
     0
 }
 
