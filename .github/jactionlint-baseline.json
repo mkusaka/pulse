@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": ".github/workflows/ci.yml",
+      "rule": "concurrency-limits",
+      "fingerprint": "c41f0955d93b4ce5",
+      "context": "081b2e27040f94d3",
+      "occurrence": 0,
+      "message": "workflow has no \"concurrency:\", so every run of it executes at the same time even when a newer run supersedes the older ones. add a top-level \"concurrency:\" with a \"group:\" and \"cancel-in-progress: true\". use a group per pull request such as \"${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\", so that a new push cancels only the older runs of the same pull request and not the runs of the others"
+    },
+    {
+      "file": ".github/workflows/homebrew.yml",
+      "rule": "concurrency-limits",
+      "fingerprint": "48c2d6b5885070b9",
+      "context": "081b2e27040f94d3",
+      "occurrence": 0,
+      "message": "workflow has no \"concurrency:\", so every run of it executes at the same time even when a newer run supersedes the older ones. add a top-level \"concurrency:\" with a \"group:\" and \"cancel-in-progress: true\""
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "pipeline-without-pipefail",
+      "fingerprint": "a92fcff0e98db074",
+      "context": "0b968c7ac590c1c8",
+      "occurrence": 0,
+      "message": "failure of \"sha256sum\" is hidden in the pipeline \"sha256sum *.tar.gz pulse.rb | tee SHA256SUMS\" because the default shell runs \"bash -e {0}\" without pipefail. add \"set -o pipefail\" before the pipeline or use \"shell: bash\", which runs with pipefail"
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "shellcheck",
+      "fingerprint": "06edeab4ebd5e96d",
+      "context": "41772b0b97cea4e0",
+      "occurrence": 0,
+      "message": "shellcheck reported issue in this script: SC2035:info:4:23: Use ./*glob* or -- *glob* so names with dashes won't become options"
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "rule": "pipeline-without-pipefail",
+      "fingerprint": "3123c1ae6e909b92",
+      "context": "70e964b007194ac4",
+      "occurrence": 0,
+      "message": "failure of \"jq\" is hidden in the pipeline \"jq -n --arg version \\\"$(cat VERSION)\\\" --arg contents \\\"$(base6...\" because the default shell runs \"bash -e {0}\" without pipefail. add \"set -o pipefail\" before the pipeline or use \"shell: bash\", which runs with pipefail"
+    }
+  ]
+}
